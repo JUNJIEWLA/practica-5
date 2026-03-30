@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="es" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Consola de Chat</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="/css/ui.css" rel="stylesheet">
+</head>
+<body class="ui-body">
+
+<nav class="navbar navbar-dark ui-nav mb-4">
+    <div class="container-fluid">
+        <a class="navbar-brand" href="/">Volver al Blog</a>
+        <span class="navbar-text text-white">Consola de Chat en tiempo real</span>
+    </div>
+</nav>
+
+<div class="container-fluid">
+    <div class="row g-3">
+        <div class="col-md-4 col-lg-3">
+            <div class="card shadow-sm">
+                <div class="card-header bg-warning">Visitantes conectados</div>
+                <div class="card-body p-2">
+                    <div id="adminConversationList" class="list-group list-group-flush">
+                        <div class="list-group-item text-muted">Esperando conexiones...</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-8 col-lg-9">
+            <div class="card shadow-sm">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <span id="adminChatTitle">Selecciona un visitante</span>
+                    <span id="adminChatStatus" class="badge bg-secondary">Sin conversación</span>
+                </div>
+                <div class="card-body">
+                    <div id="adminChatMessages" class="border rounded p-3 bg-white" style="height: 460px; overflow-y: auto;"></div>
+                    <div class="input-group mt-3">
+                        <input id="adminChatInput" type="text" class="form-control" placeholder="Escribe tu respuesta" maxlength="1000" disabled>
+                        <button id="adminSendBtn" class="btn btn-primary" disabled>Responder</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="/js/admin-chat.js"></script>
+</body>
+</html>

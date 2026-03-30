@@ -2,12 +2,14 @@
 <html lang="es" xmlns:th="http://www.thymeleaf.org">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Blog - Inicio</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="/css/ui.css" rel="stylesheet">
 </head>
-<body class="bg-light">
+<body class="ui-body">
 
-<nav class="navbar navbar-expand-lg navbar-dark bg-dark mb-4">
+<nav class="navbar navbar-expand-lg navbar-dark ui-nav mb-4">
     <div class="container">
         <a class="navbar-brand" href="/">Mi Blog Javalin</a>
         <div class="navbar-nav ms-auto">
@@ -17,6 +19,7 @@
             <div th:if="${session.usuario != null}" class="d-flex align-items-center">
                 <span class="text-light me-3">Hola, <b th:text="${session.usuario.nombre}">Usuario</b></span>
                 <a href="/perfil" class="btn btn-sm btn-info me-2 text-white">Mi Perfil</a>
+                <a th:if="${session.usuario.administrator || session.usuario.autor}" href="/admin/chat" class="btn btn-sm btn-warning me-2">Consola Chat</a>
                 <a th:if="${session.usuario.administrator || session.usuario.autor}" href="/crear-articulo" class="btn btn-sm btn-success me-2">Nuevo Artículo</a>
                 <a class="btn btn-sm btn-danger" href="/logout">Salir</a>
             </div>
@@ -34,33 +37,35 @@
                 <a href="/" class="btn btn-sm btn-outline-dark">Quitar filtro</a>
             </div>
 
-            <div th:each="articulo : ${listaArticulos}" class="card mb-3">
-                <div class="card-body">
-                    <h2 class="card-title" th:text="${articulo.titulo}">Título del Artículo</h2>
-                    <h6 class="card-subtitle mb-2 text-muted">
-                        Autor: <span th:text="${articulo.autor.nombre}">Nombre</span> |
-                        Fecha: <span th:text="${articulo.fecha}">Fecha</span>
-                    </h6>
-                    <p class="card-text" th:text="${articulo.resumen}">
-                        Aquí va el resumen del cuerpo del artículo...
-                    </p>
-                    <a th:href="'/articulo/' + ${articulo.id}" class="btn btn-primary btn-sm">Leer más &rarr;</a>
+            <div id="articlesContainer">
+                <div th:each="articulo : ${listaArticulos}" class="card mb-3">
+                    <div class="card-body">
+                        <h2 class="card-title" th:text="${articulo.titulo}">Título del Artículo</h2>
+                        <h6 class="card-subtitle mb-2 text-muted">
+                            Autor: <span th:text="${articulo.autor.nombre}">Nombre</span> |
+                            Fecha: <span th:text="${articulo.fecha}">Fecha</span>
+                        </h6>
+                        <p class="card-text" th:text="${articulo.resumen}">
+                            Aquí va el resumen del cuerpo del artículo...
+                        </p>
+                        <a th:href="'/articulo/' + ${articulo.id}" class="btn btn-primary btn-sm">Leer más &rarr;</a>
 
-                    <div class="mt-2">
-                        <a th:each="tag : ${articulo.listaEtiquetas}"
-                           th:href="'/etiquetas/' + ${tag.etiqueta}"
-                           class="badge bg-secondary me-1 text-decoration-none"
-                           th:text="${tag.etiqueta}">Etiqueta</a>
+                        <div class="mt-2">
+                            <a th:each="tag : ${articulo.listaEtiquetas}"
+                               th:href="'/etiquetas/' + ${tag.etiqueta}"
+                               class="badge bg-secondary me-1 text-decoration-none"
+                               th:text="${tag.etiqueta}">Etiqueta</a>
+                        </div>
                     </div>
+                </div>
+
+                <div th:if="${listaArticulos.isEmpty()}" class="alert alert-info">
+                    No hay artículos publicados todavía. ¡Sé el primero en escribir uno!
                 </div>
             </div>
 
-            <div th:if="${listaArticulos.isEmpty()}" class="alert alert-info">
-                No hay artículos publicados todavía. ¡Sé el primero en escribir uno!
-            </div>
-
-            <nav th:if="${totalPaginas > 1}" aria-label="Navegación de páginas" class="mt-4 mb-5">
-                <ul class="pagination justify-content-center">
+            <nav id="paginationNav" th:if="${totalPaginas > 1}" aria-label="Navegación de páginas" class="mt-4 mb-5" th:data-current="${paginaActual}" th:data-total="${totalPaginas}" th:data-filter="${etiquetaFiltro}">
+                <ul id="paginationContainer" class="pagination justify-content-center">
 
                     <li class="page-item" th:classappend="${paginaActual == 1 ? 'disabled' : ''}">
                         <a class="page-link" th:href="@{/(pagina=1)}" title="Ir a la primera página">&laquo;&laquo;</a>
@@ -90,6 +95,30 @@
         </div>
     </div>
 </div>
+
+<div class="position-fixed bottom-0 end-0 p-3" style="width: 350px; z-index: 1050;">
+    <div class="card shadow">
+        <div class="card-header bg-primary text-white">Chat con el autor</div>
+        <div class="card-body">
+            <div id="visitorNameBox">
+                <p class="mb-2 small text-muted">Escribe tu nombre para iniciar chat en tiempo real.</p>
+                <input id="visitorName" type="text" class="form-control mb-2" placeholder="Tu nombre" maxlength="40">
+                <button id="startChatBtn" class="btn btn-primary w-100">Entrar al chat</button>
+            </div>
+
+            <div id="visitorChatBox" class="d-none">
+                <div id="visitorChatMessages" class="border rounded p-2 mb-2 bg-light" style="height: 220px; overflow-y: auto;"></div>
+                <div class="input-group">
+                    <input id="visitorChatInput" type="text" class="form-control" placeholder="Escribe un mensaje" maxlength="1000">
+                    <button id="visitorSendBtn" class="btn btn-success">Enviar</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="/js/pagination.js"></script>
+<script src="/js/visitor-chat.js"></script>
 
 </body>
 </html>

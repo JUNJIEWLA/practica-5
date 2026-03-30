@@ -17,6 +17,7 @@ dependencies {
 
     //dependencia de Javalin
     implementation 'io.javalin:javalin:6.1.3'
+    implementation 'com.fasterxml.jackson.core:jackson-databind:2.17.2'
     //manejo de log.
     implementation("org.slf4j:slf4j-simple:2.0.10")
 
@@ -45,13 +46,6 @@ dependencies {
 application {
     mainClass = 'edu.pucmm.icc352.Main'
 }
-
-java {
-    toolchain {
-        languageVersion = JavaLanguageVersion.of(25)
-    }
-}
-
 
 tasks.named('run', JavaExec) {
     standardInput = System.in

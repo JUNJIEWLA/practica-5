@@ -1,52 +1,42 @@
 package edu.pucmm.icc352;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.javalin.Javalin;
 import io.javalin.http.staticfiles.Location;
 import io.javalin.rendering.template.JavalinThymeleaf;
-import java.util.List;
+import io.javalin.websocket.WsContext;
 import org.jasypt.util.text.AES256TextEncryptor;
-
-import java.util.Base64;
-import io.javalin.http.UploadedFile;
-
-// 1. NUEVOS IMPORTS PARA LA BASE DE DATOS Y HIBERNATE
-import org.h2.tools.Server;
-import jakarta.persistence.EntityManagerFactory;
-import jakarta.persistence.Persistence;
-import java.sql.SQLException;
-
-// IMPORTS DE TUS CLASES
-import edu.pucmm.icc352.Articulo;
-import edu.pucmm.icc352.Usuario;
-import edu.pucmm.icc352.Comentario;
-import edu.pucmm.icc352.Etiqueta;
 import servicios.GestionDb;
 
+import java.util.Base64;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+import io.javalin.http.UploadedFile;
 
 public class Main {
-    // 2. AGREGAMOS 'throws SQLException' PORQUE EL SERVIDOR H2 PUEDE DAR ERROR AL INICIAR
-    public static void main(String[] args) throws SQLException {
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final Map<String, WsContext> adminsConectados = new ConcurrentHashMap<>();
+    private static final Map<String, ConversacionChat> conversaciones = new ConcurrentHashMap<>();
+    private static final DateTimeFormatter FORMATO_FECHA = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+            .withZone(ZoneId.systemDefault());
 
+    public static void main(String[] args) {
         System.out.println("=============================================");
-        System.out.println("1. Iniciando servidor de Base de Datos H2...");
-        System.out.println("=============================================");
-        // 3. INICIAMOS H2 EN MODO SERVIDOR (Puerto 9092) - Requisito #1
-       // Server.createTcpServer("-tcpPort", "9092", "-tcpAllowOthers").start();
-
-        System.out.println("=============================================");
-        System.out.println("2. Iniciando Hibernate (ORM) y creando tablas...");
-        System.out.println("=============================================");
-        // 4. CONECTAMOS HIBERNATE USANDO EL NOMBRE QUE PUSIMOS EN persistence.xml
-        EntityManagerFactory emf = Persistence.createEntityManagerFactory("MiBlogPU");
-
-        System.out.println("=============================================");
-        System.out.println("3. Tablas creadas con éxito. Iniciando Javalin...");
+        System.out.println("Iniciando aplicación del blog...");
         System.out.println("=============================================");
 
-
-        // --- A PARTIR DE AQUÍ ESTÁ TU CÓDIGO ORIGINAL INTACTO ---
+        // Forzamos la inicialización de la BD para mantener el comportamiento
+        // existente.
+        GestionDb.getInstancia();
 
         // 1. INICIAR SERVIDOR
         Javalin app = Javalin.create(config -> {
@@ -74,7 +64,8 @@ public class Main {
                         ctx.sessionAttribute("usuario", u); // Le iniciamos la sesión mágicamente
                     }
                 } catch (Exception e) {
-                    // Si alguien intentó hackear o modificar la cookie, dará error al desencriptar. La borramos.
+                    // Si alguien intentó hackear o modificar la cookie, dará error al desencriptar.
+                    // La borramos.
                     ctx.removeCookie("usuario_cookie");
                 }
             }
@@ -83,17 +74,18 @@ public class Main {
         // 2. RUTA INICIO Muestra lista de artículos
         // 2. RUTA INICIO (Con Paginación - Requisito #3)
         app.get("/", ctx -> {
-            // Obtener el número de página de la URL (Ej: /?pagina=2). Si no hay nada, asumimos que es la página 1.
+            // Obtener el número de página de la URL (Ej: /?pagina=2). Si no hay nada,
+            // asumimos que es la página 1.
             int paginaActual = ctx.queryParamAsClass("pagina", Integer.class).getOrDefault(1);
             int articulosPorPagina = 5;
 
             // Buscar SOLO los 5 artículos de esta página
-
             List<Articulo> articulos = GestionDb.getInstancia().getArticulosPaginados(paginaActual, articulosPorPagina);
 
             // Calcular cuántas páginas hay en total
             long totalArticulos = GestionDb.getInstancia().getTotalArticulos();
-            // Math.ceil redondea hacia arriba (Ej: si hay 11 artículos, 11/5 = 2.2 -> Sube a 3 páginas)
+            // Math.ceil redondea hacia arriba (Ej: si hay 11 artículos, 11/5 = 2.2 -> Sube
+            // a 3 páginas)
             int totalPaginas = (int) Math.ceil((double) totalArticulos / articulosPorPagina);
 
             Map<String, Object> modelo = new HashMap<>();
@@ -102,7 +94,23 @@ public class Main {
             modelo.put("totalPaginas", totalPaginas); // Mandamos este dato al HTML para dibujar los botones
             modelo.put("session", ctx.sessionAttributeMap());
 
-            ctx.render("templates/index.html", modelo);
+            ctx.render("templates/Index.html", modelo);
+        });
+
+        // 2.1 ENDPOINT AJAX PARA PAGINACIÓN SIN RECARGAR PÁGINA
+        app.get("/api/articulos", ctx -> {
+            int paginaActual = ctx.queryParamAsClass("pagina", Integer.class).getOrDefault(1);
+            int articulosPorPagina = 5;
+
+            List<Articulo> articulos = GestionDb.getInstancia().getArticulosPaginados(paginaActual, articulosPorPagina);
+            long totalArticulos = GestionDb.getInstancia().getTotalArticulos();
+            int totalPaginas = (int) Math.ceil((double) totalArticulos / articulosPorPagina);
+
+            Map<String, Object> respuesta = new HashMap<>();
+            respuesta.put("paginaActual", paginaActual);
+            respuesta.put("totalPaginas", totalPaginas);
+            respuesta.put("articulos", articulos.stream().map(Main::aDtoArticulo).toList());
+            ctx.json(respuesta);
         });
 
         // 3. RUTAS DE LOGIN
@@ -151,7 +159,10 @@ public class Main {
 
         app.post("/procesar-articulo", ctx -> {
             Usuario u = ctx.sessionAttribute("usuario");
-            if (u == null) { ctx.redirect("/login"); return; }
+            if (u == null) {
+                ctx.redirect("/login");
+                return;
+            }
 
             String titulo = ctx.formParam("titulo");
             String cuerpo = ctx.formParam("cuerpo");
@@ -188,7 +199,10 @@ public class Main {
         // 6. COMENTAR EN UN ARTÍCULO
         app.post("/articulo/{id}/comentario", ctx -> {
             Usuario u = ctx.sessionAttribute("usuario");
-            if (u == null) { ctx.redirect("/login"); return; }
+            if (u == null) {
+                ctx.redirect("/login");
+                return;
+            }
 
             long id = Long.parseLong(ctx.pathParam("id"));
             String comentario = ctx.formParam("comentario");
@@ -225,7 +239,7 @@ public class Main {
             modelo.put("paginaActual", 1);
             modelo.put("session", ctx.sessionAttributeMap());
 
-            ctx.render("templates/index.html", modelo);
+            ctx.render("templates/Index.html", modelo);
         });
 
         // --- REQUISITO #6: PERFIL Y FOTO EN BASE64 ---
@@ -277,5 +291,251 @@ public class Main {
             }
             ctx.redirect("/perfil");
         });
+
+        // --- CONSOLA DE CHAT PARA ADMIN/AUTOR ---
+        app.get("/admin/chat", ctx -> {
+            Usuario usuario = ctx.sessionAttribute("usuario");
+            if (usuario == null) {
+                ctx.redirect("/login");
+                return;
+            }
+
+            if (!(usuario.isAdministrator() || usuario.isAutor())) {
+                ctx.status(403).result("Acceso denegado");
+                return;
+            }
+
+            Map<String, Object> modelo = new HashMap<>();
+            modelo.put("session", ctx.sessionAttributeMap());
+            ctx.render("templates/chat-admin.html", modelo);
+        });
+
+        // --- WEBSOCKET DE CHAT VISITANTE / ADMIN ---
+        app.ws("/ws/chat", ws -> {
+            ws.onConnect(ctx -> {
+                String rol = limpiarTexto(ctx.queryParam("role"), 20).toLowerCase();
+
+                if ("admin".equals(rol)) {
+                    Usuario usuario = ctx.sessionAttribute("usuario");
+                    if (usuario == null || !(usuario.isAdministrator() || usuario.isAutor())) {
+                        ctx.closeSession(1008, "No autorizado");
+                        return;
+                    }
+
+                    String adminSocketId = UUID.randomUUID().toString();
+                    ctx.attribute("adminSocketId", adminSocketId);
+                    adminsConectados.put(adminSocketId, ctx);
+                    enviarEstadoAdmin(ctx);
+                    return;
+                }
+
+                String nombreVisitante = limpiarTexto(ctx.queryParam("name"), 40);
+                if (nombreVisitante.isBlank()) {
+                    nombreVisitante = "Visitante";
+                }
+                final String nombreVisitanteFinal = nombreVisitante;
+
+                String conversacionId = limpiarTexto(ctx.queryParam("conversationId"), 80);
+                if (conversacionId.isBlank()) {
+                    conversacionId = UUID.randomUUID().toString();
+                }
+
+                ConversacionChat conversacion = conversaciones.computeIfAbsent(
+                        conversacionId,
+                        id -> new ConversacionChat(id, nombreVisitanteFinal));
+
+                conversacion.nombreVisitante = nombreVisitante;
+                conversacion.socketVisitante = ctx;
+
+                ctx.attribute("conversationId", conversacionId);
+                ctx.attribute("role", "visitor");
+
+                Map<String, Object> payload = new HashMap<>();
+                payload.put("type", "visitor_connected");
+                payload.put("conversationId", conversacion.id);
+                payload.put("visitorName", conversacion.nombreVisitante);
+                payload.put("messages", conversacion.mensajes);
+                enviarJsonSeguro(ctx, payload);
+                difundirEstadoAAdmins();
+            });
+
+            ws.onMessage(ctx -> {
+                String rol = limpiarTexto(ctx.queryParam("role"), 20).toLowerCase();
+
+                try {
+                    Map<String, Object> body = JSON.readValue(ctx.message(), new TypeReference<>() {
+                    });
+                    if ("admin".equals(rol)) {
+                        procesarMensajeAdmin(ctx, body);
+                    } else {
+                        procesarMensajeVisitante(ctx, body);
+                    }
+                } catch (Exception e) {
+                    enviarJsonSeguro(ctx, Map.of("type", "error", "message", "Mensaje inválido"));
+                }
+            });
+
+            ws.onClose(ctx -> {
+                String rol = limpiarTexto(ctx.queryParam("role"), 20).toLowerCase();
+
+                if ("admin".equals(rol)) {
+                    String adminSocketId = ctx.attribute("adminSocketId");
+                    if (adminSocketId != null) {
+                        adminsConectados.remove(adminSocketId);
+                    }
+                    return;
+                }
+
+                String conversacionId = ctx.attribute("conversationId");
+                if (conversacionId == null) {
+                    return;
+                }
+
+                ConversacionChat conversacion = conversaciones.get(conversacionId);
+                if (conversacion != null && conversacion.socketVisitante == ctx) {
+                    conversacion.socketVisitante = null;
+                    difundirEstadoAAdmins();
+                }
+            });
+
+            ws.onError(ctx -> {
+                String rol = limpiarTexto(ctx.queryParam("role"), 20).toLowerCase();
+                if ("admin".equals(rol)) {
+                    String adminSocketId = ctx.attribute("adminSocketId");
+                    if (adminSocketId != null) {
+                        adminsConectados.remove(adminSocketId);
+                    }
+                }
+            });
+        });
+    }
+
+    private static void procesarMensajeVisitante(WsContext ctx, Map<String, Object> body) {
+        String conversacionId = ctx.attribute("conversationId");
+        if (conversacionId == null) {
+            return;
+        }
+
+        ConversacionChat conversacion = conversaciones.get(conversacionId);
+        if (conversacion == null) {
+            return;
+        }
+
+        String mensaje = limpiarTexto((String) body.get("message"), 1000);
+        if (mensaje.isBlank()) {
+            return;
+        }
+
+        Map<String, Object> chatMsg = crearMensaje("visitor", conversacion.nombreVisitante, mensaje, conversacion.id);
+        conversacion.mensajes.add(chatMsg);
+
+        enviarJsonSeguro(ctx, Map.of("type", "message", "message", chatMsg));
+        difundirMensajeAAdmins(chatMsg);
+        difundirEstadoAAdmins();
+    }
+
+    private static void procesarMensajeAdmin(WsContext ctx, Map<String, Object> body) {
+        Usuario admin = ctx.sessionAttribute("usuario");
+        if (admin == null || !(admin.isAdministrator() || admin.isAutor())) {
+            return;
+        }
+
+        String conversacionId = limpiarTexto((String) body.get("conversationId"), 80);
+        String mensaje = limpiarTexto((String) body.get("message"), 1000);
+        if (conversacionId.isBlank() || mensaje.isBlank()) {
+            return;
+        }
+
+        ConversacionChat conversacion = conversaciones.get(conversacionId);
+        if (conversacion == null) {
+            enviarJsonSeguro(ctx, Map.of("type", "error", "message", "Conversación no encontrada"));
+            return;
+        }
+
+        Map<String, Object> chatMsg = crearMensaje("admin", admin.getNombre(), mensaje, conversacion.id);
+        conversacion.mensajes.add(chatMsg);
+
+        if (conversacion.socketVisitante != null && conversacion.socketVisitante.session.isOpen()) {
+            enviarJsonSeguro(conversacion.socketVisitante, Map.of("type", "message", "message", chatMsg));
+        }
+
+        difundirMensajeAAdmins(chatMsg);
+        difundirEstadoAAdmins();
+    }
+
+    private static Map<String, Object> crearMensaje(String senderType, String senderName, String text,
+            String conversationId) {
+        Map<String, Object> mensaje = new HashMap<>();
+        mensaje.put("senderType", senderType);
+        mensaje.put("senderName", senderName);
+        mensaje.put("text", text);
+        mensaje.put("conversationId", conversationId);
+        mensaje.put("timestamp", FORMATO_FECHA.format(Instant.now()));
+        return mensaje;
+    }
+
+    private static void enviarEstadoAdmin(WsContext adminCtx) {
+        List<Map<String, Object>> resumenConversaciones = conversaciones.values().stream().map(c -> {
+            Map<String, Object> map = new HashMap<>();
+            map.put("id", c.id);
+            map.put("visitorName", c.nombreVisitante);
+            map.put("isOnline", c.socketVisitante != null && c.socketVisitante.session.isOpen());
+            map.put("messages", c.mensajes);
+            return map;
+        }).toList();
+
+        enviarJsonSeguro(adminCtx, Map.of("type", "admin_state", "conversations", resumenConversaciones));
+    }
+
+    private static void difundirEstadoAAdmins() {
+        adminsConectados.values().forEach(Main::enviarEstadoAdmin);
+    }
+
+    private static void difundirMensajeAAdmins(Map<String, Object> msg) {
+        adminsConectados.values().forEach(ctx -> enviarJsonSeguro(ctx, Map.of("type", "message", "message", msg)));
+    }
+
+    private static void enviarJsonSeguro(WsContext ctx, Object payload) {
+        try {
+            if (ctx.session.isOpen()) {
+                ctx.send(JSON.writeValueAsString(payload));
+            }
+        } catch (Exception e) {
+            // No hacemos throw para no romper el websocket por un socket caído.
+        }
+    }
+
+    private static String limpiarTexto(String texto, int limite) {
+        if (texto == null) {
+            return "";
+        }
+        String limpio = texto.trim();
+        if (limpio.length() > limite) {
+            return limpio.substring(0, limite);
+        }
+        return limpio;
+    }
+
+    private static Map<String, Object> aDtoArticulo(Articulo articulo) {
+        Map<String, Object> dto = new HashMap<>();
+        dto.put("id", articulo.getId());
+        dto.put("titulo", articulo.getTitulo());
+        dto.put("autor", articulo.getAutor() != null ? articulo.getAutor().getNombre() : "Desconocido");
+        dto.put("fecha", articulo.getFecha() != null ? articulo.getFecha().toString() : "");
+        dto.put("resumen", articulo.getResumen());
+        dto.put("etiquetas", articulo.getListaEtiquetas().stream().map(Etiqueta::getEtiqueta).toList());
+        return dto;
+    }
+
+    private static class ConversacionChat {
+        String id;
+        String nombreVisitante;
+        WsContext socketVisitante;
+        List<Map<String, Object>> mensajes = new CopyOnWriteArrayList<>();
+
+        ConversacionChat(String id, String nombreVisitante) {
+            this.id = id;
+            this.nombreVisitante = nombreVisitante;
+        }
     }
 }

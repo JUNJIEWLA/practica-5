@@ -2,18 +2,23 @@
 <html lang="es" xmlns:th="http://www.thymeleaf.org">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title th:text="${articulo.titulo}">Detalle Artículo</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="/css/ui.css" rel="stylesheet">
 </head>
-<body class="bg-light">
+<body class="ui-body">
 
-<nav class="navbar navbar-dark bg-dark mb-4">
+<nav class="navbar navbar-dark ui-nav mb-4">
     <div class="container">
         <a class="navbar-brand" href="/">Volver al Inicio</a>
-        <a th:if="${session.usuario != null and (session.usuario.administrator or session.usuario.autor)}"
-           th:href="'/borrar-articulo/' + ${articulo.id}"
-           class="btn btn-danger btn-sm"
-           onclick="return confirm('Seguro que deseas borrar este artículo?');">Borrar Artículo</a>
+        <div class="d-flex gap-2">
+            <a th:if="${session.usuario != null and (session.usuario.administrator or session.usuario.autor)}" href="/admin/chat" class="btn btn-warning btn-sm">Consola Chat</a>
+            <a th:if="${session.usuario != null and (session.usuario.administrator or session.usuario.autor)}"
+               th:href="'/borrar-articulo/' + ${articulo.id}"
+               class="btn btn-danger btn-sm"
+               onclick="return confirm('Seguro que deseas borrar este artículo?');">Borrar Artículo</a>
+        </div>
     </div>
 </nav>
 
@@ -71,6 +76,29 @@
         </div>
     </div>
 </div>
+
+<div class="position-fixed bottom-0 end-0 p-3" style="width: 350px; z-index: 1050;">
+    <div class="card shadow">
+        <div class="card-header bg-primary text-white">Chat con el autor</div>
+        <div class="card-body">
+            <div id="visitorNameBox">
+                <p class="mb-2 small text-muted">Escribe tu nombre para iniciar chat en tiempo real.</p>
+                <input id="visitorName" type="text" class="form-control mb-2" placeholder="Tu nombre" maxlength="40">
+                <button id="startChatBtn" class="btn btn-primary w-100">Entrar al chat</button>
+            </div>
+
+            <div id="visitorChatBox" class="d-none">
+                <div id="visitorChatMessages" class="border rounded p-2 mb-2 bg-light" style="height: 220px; overflow-y: auto;"></div>
+                <div class="input-group">
+                    <input id="visitorChatInput" type="text" class="form-control" placeholder="Escribe un mensaje" maxlength="1000">
+                    <button id="visitorSendBtn" class="btn btn-success">Enviar</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="/js/visitor-chat.js"></script>
 
 </body>
 </html>
